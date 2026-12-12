@@ -85,6 +85,8 @@ const warnings = plugin.apply(tunes[0], prepared);
 - `-` or `.` means "write nothing for this note" (useful for the second note of a tie).
 - **Grace notes**: put their fingerings in braces before the token, one string + fret pair per grace note, in order: `{c3c2}g0`. They are drawn smaller (see `graceScale`) under each grace note head.
 - **Ghost notes** (barely played, brushed): wrap the token in parentheses: `(c0)`. The fret is drawn as `(0)`. It combines with grace notes: `{g0}(c2)`.
+
+![Ukulele: ghost notes in parentheses, grace-note fingerings drawn small (first bar of a cumbia guitar line)](docs/images/demo-grace-ghost.png)
 - Bar lines (`|`, `||`, `|]`, `:|`, …) are optional but recommended. When the `t:` line has the same number of measures as the music, tokens are matched measure by measure, so one mistake does not shift the rest of the line.
 
 Set the instrument in the tune header:
