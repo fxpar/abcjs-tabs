@@ -60,6 +60,7 @@ t: c0 c2 e0 e1 | g0c0e0 c2 e0 e1 |
 | `fontFamily`  | abcjs font | Font for the fret numbers. |
 | `background`  | `'#fff'`   | Colour of the box behind each number that hides the string line. Use `'none'` to disable it. |
 | `warn`        | `true`     | Log warnings to the console. |
+| `graceScale`  | `0.7`      | Size of grace-note fret numbers, relative to the others. |
 
 ### Lower-level API
 
@@ -82,6 +83,8 @@ const warnings = plugin.apply(tunes[0], prepared);
   - fret: a number (`0`, `3`, `12`) or `x` for a muted string.
   - examples: `c0`, `g0c0e0a3`, `A3D2g0b1e0`, `ExAxD0g2b3e2`.
 - `-` or `.` means "write nothing for this note" (useful for the second note of a tie).
+- **Grace notes**: put their fingerings in braces before the token, one string + fret pair per grace note, in order: `{c3c2}g0`. They are drawn smaller (see `graceScale`) under each grace note head.
+- **Ghost notes** (barely played, brushed): wrap the token in parentheses: `(c0)`. The fret is drawn as `(0)`. It combines with grace notes: `{g0}(c2)`.
 - Bar lines (`|`, `||`, `|]`, `:|`, …) are optional but recommended. When the `t:` line has the same number of measures as the music, tokens are matched measure by measure, so one mistake does not shift the rest of the line.
 
 Set the instrument in the tune header:
@@ -98,7 +101,7 @@ The guitar demo shows full chords, muted strings (`x`) and a tied note skipped w
 
 1. **Prepare**: `t:` lines and `%%tab-instrument` are read, then replaced by a comment of the same length so abcjs character positions (`startChar`/`endChar`) stay correct.
 2. **Render**: abcjs is called with its native tablature (guitar, or a 4-string instrument tuned GCEA for ukulele). This reserves vertical space and draws the string lines, the TAB clef and bar lines.
-3. **Apply**: abcjs's computed numbers are removed. Each token is drawn at the centre of its note head, on the matching string line. The numbers go inside abcjs's own SVG groups, so click selection and highlighting still work. The added `<text>` elements have the classes `abcjs-tab-number abcjs-custom-tab` for styling.
+3. **Apply**: abcjs's computed numbers are removed. Each token is drawn at the centre of its note head, on the matching string line. The numbers go inside abcjs's own SVG groups, so click selection and highlighting still work. The added `<text>` elements have the classes `abcjs-tab-number abcjs-custom-tab` for styling, plus `abcjs-custom-tab-grace` for grace notes and `abcjs-custom-tab-ghost` for ghost notes.
 
 ## Warnings
 
@@ -107,13 +110,13 @@ The guitar demo shows full chords, muted strings (`x`) and a tied note skipped w
 - an unknown string or an unreadable token;
 - a different number of tokens and notes in a measure;
 - a different number of measures in the `t:` line and the music (matching then falls back to note by note);
-- a `t:` line with no music line above it.
+- a `t:` line with no music line above it;
+- more grace-note fingerings in a token than grace notes on the note.
 
 ## Limitations
 
 - One tune (`X:`) per `render()` call.
 - Tablature covers only the first voice of the first staff.
-- Grace notes are ignored.
 - Not yet tested with `ABCJS.Editor`.
 
 ## Files

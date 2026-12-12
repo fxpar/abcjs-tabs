@@ -12,6 +12,7 @@
     .warnings { color: #a15c00; font-size: 0.9rem; white-space: pre-line; min-height: 1em; }
     /* Les chiffres ajoutés gardent la classe abcjs-tab-number : on peut les styler ici. */
     .abcjs-custom-tab { fill: #000; }
+    .abcjs-custom-tab-ghost { fill: #666; }
   </style>
 </head>
 <body>
@@ -31,6 +32,22 @@ A G F E | D C D E | C4 |]
 t: a0 g0 e1 e0 | c2 c0 c2 e0 | c0 |]</textarea>
     <div id="paper-uke"></div>
     <div class="warnings" id="warn-uke"></div>
+  </div>
+
+  <div class="example">
+    <h2>Ukulélé : notes d'agrément et notes fantômes</h2>
+    <p>Doigtés des agréments entre accolades devant le jeton (<code>{c3c2}g0</code>), dessinés en petit ;
+    note fantôme, à peine effleurée, entre parenthèses (<code>(c0)</code>).</p>
+    <textarea id="abc-ornements" rows="9">X:3
+T:Agréments et notes fantômes
+M:4/4
+L:1/8
+K:Gm
+%%tab-instrument ukulele
+z {^F}G {_E=D}G2 G A ^F2 | (G A) {G}_B c d4 |]
+t: {e2}g0 {c3c2}e3 e3 (a0) e2 | (g0) (g2) {g0}a1 a3 a5 |]</textarea>
+    <div id="paper-ornements"></div>
+    <div class="warnings" id="warn-ornements"></div>
   </div>
 
   <div class="example">
@@ -80,6 +97,7 @@ t: ExAxD0g2b3e2 |]</textarea>
     }
 
     setup('uke');
+    setup('ornements');
     setup('guitar');
   </script>
 </body>

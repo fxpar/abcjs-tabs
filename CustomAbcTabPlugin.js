@@ -18,10 +18,14 @@
  *   - un jeton par note ou accord, dans l'ordre ; les silences n'en prennent pas ;
  *   - un jeton = une ou plusieurs paires corde+frette : `c0`, `A3D2g0b1e0`, `e12`, `Ex` ;
  *   - `-` ou `.` = rien à écrire pour cet événement (note liée, etc.) ;
+ *   - notes d'agrément : leurs doigtés entre accolades devant le jeton, une paire par
+ *     agrément, dans l'ordre : `{c3c2}g0` ; dessinés en petit sous chaque agrément ;
+ *   - note fantôme (jouée à peine, effleurée) : jeton entre parenthèses : `(c0)` ;
+ *     se combine avec les agréments : `{g0}(c2)` ;
  *   - les `|` sont facultatifs mais conseillés : ils servent à recaler mesure par mesure.
  *
- * Limites (v1) : un seul morceau (X:) par appel, tablature sur la première voix
- * de la première portée uniquement, notes d'ornement ignorées.
+ * Limites : un seul morceau (X:) par appel, tablature sur la première voix
+ * de la première portée uniquement.
  */
 
 const INSTRUMENTS = {
@@ -62,6 +66,7 @@ export class CustomAbcTabPlugin {
    * @param {number} [options.fontSize]      taille des chiffres (prioritaire sur fontScale)
    * @param {number} [options.fontScale=0.85] facteur appliqué à la taille de police native d'abcjs
    * @param {string} [options.fontFamily]    police des chiffres ; par défaut celle d'abcjs
+   * @param {number} [options.graceScale=0.7] taille des chiffres des notes d'agrément, relative aux autres
    * @param {boolean} [options.warn=true]    afficher les avertissements dans la console
    */
   constructor(abcjs, options = {}) {
@@ -69,7 +74,7 @@ export class CustomAbcTabPlugin {
       throw new Error('CustomAbcTabPlugin : passez l\'objet ABCJS au constructeur.');
     }
     this.abcjs = abcjs;
-    this.options = { instrument: 'guitar', label: '', background: '#fff', warn: true, ...options };
+    this.options = { instrument: 'guitar', label: '', background: '#fff', warn: true, graceScale: 0.7, ...options };
   }
 
   /**
@@ -169,7 +174,7 @@ export class CustomAbcTabPlugin {
     for (const tl of prepared.tabLines) {
       const assignments = alignLine(tl, events, warnings);
       for (const { note, token } of assignments) {
-        if (!token || !token.length) continue;
+        if (!token || (!token.length && !(token.graces && token.graces.length))) continue;
         const staff = tune.lines[note.line].staffGroup && findTabStaff(tune.lines[note.line].staffGroup);
         if (!staff) {
           warnings.push(`Ligne ${tl.lineNumber} : pas de portée de TAB trouvée pour cette ligne.`);
@@ -177,10 +182,22 @@ export class CustomAbcTabPlugin {
         }
         const x = noteX(note.el);
         const parent = tabGroups.get(note.el.startChar) || ensureLayer(note.el, staff);
-        for (const { string, fret } of token) {
+        const yOf = (string) => {
           const k = def.strings.length - 1 - def.strings.indexOf(string); // 0 = ligne du haut
-          const y = staff.topLine + (k * (staff.bottomLine - staff.topLine)) / (def.strings.length - 1);
-          drawFret(parent, x, y, fret, font, this.options.background);
+          return staff.topLine + (k * (staff.bottomLine - staff.topLine)) / (def.strings.length - 1);
+        };
+        for (const { string, fret } of token) {
+          drawFret(parent, x, yOf(string), token.ghost ? `(${fret})` : fret, font, this.options.background,
+            token.ghost ? 'abcjs-custom-tab-ghost' : '');
+        }
+        if (token.graces && token.graces.length) {
+          const xs = graceXs(note.el);
+          if (xs.length !== token.graces.length) {
+            warnings.push(`Ligne ${tl.lineNumber} : ${token.graces.length} doigté(s) d'agrément pour ${xs.length} note(s) d'agrément.`);
+          }
+          const small = { ...font, size: font.size * this.options.graceScale };
+          token.graces.slice(0, xs.length).forEach(({ string, fret }, i) =>
+            drawFret(parent, xs[i], yOf(string), fret, small, this.options.background, 'abcjs-custom-tab-grace'));
         }
       }
     }
@@ -214,9 +231,34 @@ function parseTabLine(tl, def, warnings) {
   return groups.filter((g) => g.length);
 }
 
-/** "A3D2g0" -> [{string:'A',fret:'3'}, ...] ; "-" -> [] ; invalide -> null */
+/**
+ * "A3D2g0" -> [{string:'A',fret:'3'}, ...] ; "-" -> [] ; invalide -> null
+ * "{c3c2}g0" -> même chose, avec .graces = [{string:'c',fret:'3'}, {string:'c',fret:'2'}]
+ * "(c0)"     -> même chose, avec .ghost = true
+ */
 function parseToken(token, def, lineNumber, warnings) {
-  if (SKIP_TOKENS.has(token)) return [];
+  const m = token.match(/^(?:\{([^{}]*)\})?(.*)$/);
+  let graces = [];
+  if (m[1] !== undefined) {
+    // une paire par agrément, joués l'un après l'autre : la même corde peut revenir
+    graces = m[1] ? parsePairs(m[1], token, def, lineNumber, warnings, true) : [];
+    if (!graces) return null;
+  }
+  let main = m[2];
+  let ghost = false;
+  const g = main.match(/^\((.*)\)$/);
+  if (g) { ghost = true; main = g[1]; }
+  let pairs;
+  if (main === '' && graces.length) pairs = [];
+  else if (SKIP_TOKENS.has(main)) pairs = [];
+  else pairs = parsePairs(main, token, def, lineNumber, warnings);
+  if (!pairs) return null;
+  pairs.graces = graces;
+  pairs.ghost = ghost;
+  return pairs;
+}
+
+function parsePairs(token, original, def, lineNumber, warnings, sequence = false) {
   const pairs = [];
   const re = /([A-Za-z])(\d+|[xX])/y;
   let m;
@@ -225,16 +267,16 @@ function parseToken(token, def, lineNumber, warnings) {
     consumed = re.lastIndex;
     const string = normaliseString(m[1], def);
     if (!string) {
-      warnings.push(`Ligne ${lineNumber} : corde « ${m[1]} » inconnue dans « ${token} » (cordes : ${def.strings.join(' ')}).`);
+      warnings.push(`Ligne ${lineNumber} : corde « ${m[1]} » inconnue dans « ${original} » (cordes : ${def.strings.join(' ')}).`);
       return null;
     }
-    if (pairs.some((p) => p.string === string)) {
-      warnings.push(`Ligne ${lineNumber} : corde « ${string} » utilisée deux fois dans « ${token} ».`);
+    if (!sequence && pairs.some((p) => p.string === string)) {
+      warnings.push(`Ligne ${lineNumber} : corde « ${string} » utilisée deux fois dans « ${original} ».`);
     }
     pairs.push({ string, fret: m[2].toLowerCase() });
   }
   if (consumed !== token.length || !pairs.length) {
-    warnings.push(`Ligne ${lineNumber} : jeton illisible « ${token} ».`);
+    warnings.push(`Ligne ${lineNumber} : jeton illisible « ${original} ».`);
     return null;
   }
   return pairs;
@@ -308,6 +350,18 @@ function noteX(el) {
   return h ? h.x + h.w / 2 : el.abselem.x;
 }
 
+/** X du centre de chaque tête de note d'agrément, dans l'ordre (abcjs les dessine en têtes réduites). */
+function graceXs(el) {
+  if (!el.gracenotes || !el.gracenotes.length) return [];
+  const main = el.abselem.heads && el.abselem.heads[0];
+  const w = main && main.w ? main.w : 9.8;
+  return el.abselem.children
+    .filter((c) => c.type === 'symbol' && /^noteheads\./.test(c.c || '') && c.scalex && c.scalex < 0.95)
+    .map((c) => c.x + (w * c.scalex) / 2)
+    .sort((a, b) => a - b)
+    .slice(0, el.gracenotes.length);
+}
+
 /** Associe les jetons d'une ligne t: aux notes de la ligne de musique au-dessus. */
 function alignLine(tl, events, warnings) {
   const { start, end } = tl.music;
@@ -379,9 +433,9 @@ function ensureLayer(noteEl, staff) {
   return layer;
 }
 
-function drawFret(parent, x, y, fret, font, background) {
+function drawFret(parent, x, y, fret, font, background, extraClass = '') {
   const text = document.createElementNS(SVG_NS, 'text');
-  text.setAttribute('class', 'abcjs-tab-number abcjs-custom-tab');
+  text.setAttribute('class', 'abcjs-tab-number abcjs-custom-tab' + (extraClass ? ' ' + extraClass : ''));
   text.setAttribute('x', x);
   text.setAttribute('y', y);
   text.setAttribute('text-anchor', 'middle');
